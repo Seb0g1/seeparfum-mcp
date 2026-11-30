@@ -27,28 +27,59 @@
 
 ## Шаг 2. Установка одной командой (Claude Code)
 
-Вставьте в терминал команду из SeeParfum. Она выглядит так:
+Вставьте в терминал команду из SeeParfum — вариант для своего терминала. Они отличаются только разделителем `--`:
+Windows PowerShell теряет голый `--` по дороге к `claude`, поэтому там он в кавычках.
+
+Командная строка (cmd), а также macOS и Linux:
 
 ```
-claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> -- npx -y github:Seb0g1/seeparfum-mcp
+claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> -- npx -y github:Seb0g1/seeparfum-mcp#v1.1.1
+```
+
+PowerShell:
+
+```
+claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> '--' npx -y github:Seb0g1/seeparfum-mcp#v1.1.1
 ```
 
 - `SEEPARFUM_URL` — адрес вашего SeeParfum, только `https://` (http допустим лишь для localhost).
 - `SEEPARFUM_TOKEN` — личный токен `spk_…`.
 - `SEEPARFUM_WORKSPACE` — id кабинета вида `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
 
-`npx` сам скачает коннектор с GitHub при первом запуске; собирать ничего не нужно.
+`npx` сам скачает коннектор с GitHub при первом запуске (нужен Git; это может занять до 30 секунд); собирать ничего не нужно.
+`#v1.1.1` — закреплённая версия: запускается именно она, а не то, что сейчас в ветке main. Обновление — та же команда
+с новой версией после `claude mcp remove seeparfum`.
 
 ## Шаг 2 (вариант). Claude Desktop
 
-Claude Desktop → Settings → Developer → Edit Config, добавьте в `claude_desktop_config.json`:
+Claude Desktop → Settings → Developer → Edit Config, добавьте в `claude_desktop_config.json`.
+
+Windows (npx запускается через cmd):
+
+```json
+{
+  "mcpServers": {
+    "seeparfum": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "github:Seb0g1/seeparfum-mcp#v1.1.1"],
+      "env": {
+        "SEEPARFUM_URL": "https://<ваш адрес>",
+        "SEEPARFUM_TOKEN": "<токен>",
+        "SEEPARFUM_WORKSPACE": "<id кабинета>"
+      }
+    }
+  }
+}
+```
+
+macOS:
 
 ```json
 {
   "mcpServers": {
     "seeparfum": {
       "command": "npx",
-      "args": ["-y", "github:Seb0g1/seeparfum-mcp"],
+      "args": ["-y", "github:Seb0g1/seeparfum-mcp#v1.1.1"],
       "env": {
         "SEEPARFUM_URL": "https://<ваш адрес>",
         "SEEPARFUM_TOKEN": "<токен>",
@@ -115,7 +146,7 @@ Claude Desktop → Settings → Developer → Edit Config, добавьте в `
   (`ask_operator`) во вкладку «Claude не уверен».
 - **Не больше 100 строк** за одну проверку.
 - **План — только настоящий.** `apply_match_plan` принимает только план, полученный от `check_matches` в этом разговоре;
-  в `include` можно только строки warn этого плана. Строки block не применяются никогда.
+  в `include` можно только строки warn этого плана, и только после явного «да» оператора на каждую такую строку. Строки block не применяются никогда.
 - **Сервер проверяет каждую пару** (бренд, объём, тестер, набор, концентрация, цена против медианы) и не пропускает block.
 
 ## Правила безопасности
@@ -140,7 +171,10 @@ Claude Desktop → Settings → Developer → Edit Config, добавьте в `
 | `Войдите в систему` (ответ 401) | токен отозван или неверный — создайте новый, выполните `claude mcp remove seeparfum` и команду из SeeParfum заново |
 | `Токен только для чтения` / `…только с разрешением «send»…` | у токена нет «Изменения» или «Отправка и деньги» — создайте токен с нужными правами |
 | `Токен выдан для другого кабинета` | `SEEPARFUM_WORKSPACE` не тот — скопируйте команду заново |
-| `/mcp` показывает «failed» | проверьте `node -v` (18+) и `git --version`. В Windows, если `npx` не запускается, замените конец команды на `-- cmd /c npx -y github:Seb0g1/seeparfum-mcp` |
+| `/mcp` показывает «failed» при первом запуске | подождите до 30 секунд (npx скачивает коннектор) и откройте `/mcp` снова |
+| `/mcp` показывает «failed» и дальше | проверьте `node -v` (18+) и `git --version`. В Windows, если `npx` не запускается, замените конец команды на `-- cmd /c npx -y github:Seb0g1/seeparfum-mcp#v1.1.1` (в PowerShell — `'--' cmd /c npx -y …`) |
+| в PowerShell команда не сработала или сервер добавился без `npx` | вставлен вариант для cmd: `claude mcp remove seeparfum` и вариант «PowerShell» с `'--'` |
+| после `/mcp` или перезапуска Claude отказывает в `check_matches` / `apply_match_plan` | так и задумано: строки нужно снова открыть через `offer_context`, а планы, проверенные до переподключения, не применяются — нужна новая проверка |
 | Claude «не видит» инструменты | перезапустите Claude Code / Claude Desktop после добавления |
 
 Удалить коннектор: `claude mcp remove seeparfum`.
@@ -153,5 +187,5 @@ npm test        # проверка типов и тесты
 npm run build   # сборка в dist/
 ```
 
-`dist/` хранится в репозитории, чтобы `npx -y github:Seb0g1/seeparfum-mcp` работал без сборки: после изменений
-в `src/` выполните `npm run build` и закоммитьте `dist/`.
+`dist/` хранится в репозитории, чтобы `npx -y github:Seb0g1/seeparfum-mcp#vX.Y.Z` работал без сборки: после изменений
+в `src/` выполните `npm run build`, закоммитьте `dist/` и поставьте тег `vX.Y.Z` (версия из `package.json`).

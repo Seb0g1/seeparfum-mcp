@@ -134,6 +134,12 @@ describe("checklist and prompt", () => {
     expect(CHECKLIST).toMatch(/набор к флакону/);
     expect(CHECKLIST).toMatch(/шифр/);
   });
+  it("checklist and prompt say the same about warn rows (fix round 1, m1)", () => {
+    const rule = "warn — только после явного «да» оператора на эту строку (через include); иначе ask_operator";
+    expect(CHECKLIST).toContain(rule);
+    expect(MATCH_PROMPT("").split(rule).length - 1).toBe(2); // the step 8 line plus the embedded checklist
+    expect(CHECKLIST).not.toMatch(/warn или block — не привязывай сам/);
+  });
 });
 
 describe("over MCP the session is shared between calls", () => {
