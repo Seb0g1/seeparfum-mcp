@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CHECKLIST, MATCH_PROMPT } from "./checklist.js";
 import { UUID_RE } from "./url.js";
-export const VERSION = "1.1.1";
+export const VERSION = "1.1.2";
 export const newSession = () => ({ inspected: new Map(), found: new Set(), plans: new Map() });
 export const CONFIRM_TEXT = "Нужно явное подтверждение оператора: передайте confirm: \"да\" после его ответа";
 export const MAX_PLAN = 100;

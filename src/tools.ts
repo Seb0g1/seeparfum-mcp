@@ -4,7 +4,7 @@ import type { Client } from "./client.js";
 import { CHECKLIST, MATCH_PROMPT } from "./checklist.js";
 import { UUID_RE } from "./url.js";
 
-export const VERSION = "1.1.1";
+export const VERSION = "1.1.2";
 
 type Args = Record<string, unknown>;
 

@@ -1,7 +1,7 @@
 export const NOT_JSON = "Сервер SeeParfum ответил не JSON — проверьте SEEPARFUM_URL (нужен адрес программы, а не сайта) или защиту от ботов перед сервером";
 export function createClient(o) {
     const f = o.fetch ?? fetch;
-    const base = `${o.url.replace(/\/+$/, "")}/w/${encodeURIComponent(o.workspace)}`;
+    const base = `${new URL(o.url).origin}/w/${encodeURIComponent(o.workspace)}`;
     const call = async (method, path, body, query) => {
         const params = query ? new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString() : "";
         let r;

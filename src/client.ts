@@ -5,7 +5,7 @@ export const NOT_JSON = "Сервер SeeParfum ответил не JSON — п�
 
 export function createClient(o: { url: string; token: string; workspace: string; fetch?: typeof fetch }) {
   const f = o.fetch ?? fetch;
-  const base = `${o.url.replace(/\/+$/, "")}/w/${encodeURIComponent(o.workspace)}`;
+  const base = `${new URL(o.url).origin}/w/${encodeURIComponent(o.workspace)}`;
   const call = async (method: string, path: string, body?: unknown, query?: Query) => {
     const params = query ? new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString() : "";
     let r: Response;
