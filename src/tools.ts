@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Client } from "./client.js";
-import { CHECKLIST, MATCH_PROMPT } from "./checklist.js";
+import { CHECKLIST, MATCH_PROMPT, PRICE_UPDATES_PROMPT, PRICE_UPDATE_CHECKLIST } from "./checklist.js";
 import { UUID_RE } from "./url.js";
 
-export const VERSION = "1.1.2";
+export const VERSION = "1.2.0";
 
 type Args = Record<string, unknown>;
 
@@ -45,6 +45,7 @@ export const MIN_CONFIDENCE = 0.9;
 const REMIND = "Перед работой сначала прочитай get_matching_rules — там правила этого кабинета.";
 const WRITE_REMIND = "Порядок: сначала get_matching_rules и offer_context по каждой строке, потом этот инструмент — иначе коннектор откажет.";
 const DANGER = "ОПАСНО: действие уходит наружу. Сначала опиши оператору, что именно будет сделано, дождись его «да» и только тогда вызывай с confirm: \"да\". Токену нужен доступ «отправка».";
+const DANGER_WRITE = DANGER.replace(" Токену нужен доступ «отправка».", " Токену нужен доступ «изменения».");
 const ASK = "отправьте строку оператору через ask_operator";
 
 /** id в пути и в теле: только uuid (так их выдаёт сервер) — никаких «..», «/» и придуманных значений */
@@ -53,7 +54,12 @@ const uid = (v: unknown, what: string) => {
   if (!UUID_RE.test(s)) throw new Error(`Неверный ${what}: «${s.slice(0, 80)}» — нужен id вида xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx из ответа другого инструмента`);
   return s.toLowerCase();
 };
-const optUid = (v: unknown, what: string) => (v === undefined || v === null || v === "" ? undefined : uid(v, what));
+/** id of a mail letter: a number from the mail log (as the server gives it) or a uuid; nothing that could leave the path */
+const letterId = (v: unknown) => {
+  const s = String(v ?? "").trim();
+  return /^\d{1,18}$/.test(s) ? s : uid(s, "letterId");
+};
+const optUid =(v: unknown, what: string) => (v === undefined || v === null || v === "" ? undefined : uid(v, what));
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const pick = (a: Args, keys: string[]) => Object.fromEntries(keys.filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
@@ -217,6 +223,35 @@ const DEFS: Def[] = [
     run: (c, a) => c.get("/mail/updates", { since: str(a.since) }),
   }),
   read({
+    name: "price_updates", path: "/mail/updates",
+    description: "Обновление прайсов по почте (то же, что mail_log): по каждому поставщику — последний прайс, письма, что загрузилось само, что ждёт решения и почему. Начинай с него.",
+    shape: { since: z.string().optional().describe("ГГГГ-ММ-ДД, по умолчанию 10 дней назад") },
+    run: (c, a) => c.get("/mail/updates", { since: str(a.since) }),
+  }),
+  read({
+    name: "supplier_letters", path: "/mail/letters",
+    description: "Письма одного поставщика с вложениями (у каждого есть part) и статусом: загружено, пропущено (с причиной), ждёт решения, заказ.",
+    shape: { supplierId: id("id поставщика"), since: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: async (c, a) => c.get("/mail/letters", { supplierId: uid(a.supplierId, "supplierId"), since: str(a.since) }),
+  }),
+  read({
+    name: "letter_preview", path: "/mail/letters/:id/preview",
+    description: "Что в файле письма: колонки, листы (sheets, usedSheets, primary), сколько строк с ценой, сколько в текущем прайсе, вердикт сервера, заказ ли это (orderFile). Передай part — номер вложения из supplier_letters. Смотри ПЕРЕД decide_held_letter.",
+    shape: { letterId: z.string().describe("id письма (из supplier_letters или price_updates)"), part: z.string().optional().describe("part вложения из supplier_letters, например «2»") },
+    run: async (c, a) => c.get(`/mail/letters/${letterId(a.letterId)}/preview`, { part: str(a.part) }),
+  }),
+  read({
+    name: "mail_job", path: "/mail/job",
+    description: "Идёт ли сейчас проверка почты или загрузка прайсов и на каком шаге.",
+    shape: {},
+    run: (c) => c.get("/mail/job"),
+  }),
+  {
+    name: "price_update_checklist", method: "GET", local: true, shape: {},
+    description: "Порядок действий по обновлению прайсов. Прочитай перед decide_held_letter. Только чтение, без запроса к серверу.",
+    run: async () => ({ checklist: PRICE_UPDATE_CHECKLIST }),
+  },
+  read({
     name: "review_queue", path: "/ai/review",
     description: "Строки, по которым ты спросил оператора (ask_operator): причина, твои варианты с проверкой сервера, статус. status: open — ждут, resolved — решены.",
     shape: { status: z.enum(["open", "resolved"]).optional() },
@@ -323,6 +358,15 @@ const DEFS: Def[] = [
       return c.post(`/price-templates/${templateId}/refresh-send`, { ...pick(a, ["subject", "text"]), ...(accountId ? { accountId } : {}), ...(sendListId ? { sendListId } : {}) });
     },
   },
+  {
+    name: "decide_held_letter", method: "POST", path: "/mail/updates/held/:id/:action", dangerous: true,
+    description: `Решить письмо, которое ждёт решения: accept — загрузить как прайс (заменит текущий прайс поставщика), skip — пропустить. Сначала price_update_checklist и letter_preview. ${DANGER_WRITE} ${REMIND}`,
+    shape: { letterId: z.string().describe("id письма со статусом «ждёт решения»"), action: z.enum(["accept", "skip"]), confirm },
+    run: async (c, a) => {
+      if (a.action !== "accept" && a.action !== "skip") throw new Error("action: accept или skip");
+      return c.post(`/mail/updates/held/${letterId(a.letterId)}/${a.action}`, {});
+    },
+  },
 ];
 
 /**
@@ -355,5 +399,8 @@ export function registerTools(server: McpServer, client: Client, session: Sessio
     try { rules = ((await client.get("/ai/rules")) as { rules?: string }).rules ?? ""; } catch (e) { rules = `(не удалось прочитать: ${(e as Error).message} — вызови get_matching_rules)`; }
     return { messages: [{ role: "user" as const, content: { type: "text" as const, text: MATCH_PROMPT(rules) } }] };
   });
+  server.registerPrompt("price-updates", { description: "Проверить обновление прайсов по почте: что загрузилось, что ждёт решения (с рекомендацией), ошибки" }, async () => ({
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: PRICE_UPDATES_PROMPT } }],
+  }));
   return session;
 }

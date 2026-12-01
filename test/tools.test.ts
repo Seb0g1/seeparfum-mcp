@@ -71,12 +71,12 @@ describe("mcp tools", () => {
       if (t.method !== "GET" && !PLAN_TOOLS.includes(t.name)) expect(t.dangerous, t.name).toBe(true);
       if (t.dangerous) expect(t.shape.confirm, t.name).toBeDefined();
     }
-    expect(TOOL_DEFS.filter((t) => t.dangerous).map((t) => t.name).sort()).toEqual(["send_price_list", "send_supplier_order"]);
+    expect(TOOL_DEFS.filter((t) => t.dangerous).map((t) => t.name).sort()).toEqual(["decide_held_letter", "send_price_list", "send_supplier_order"]);
   });
   it("a dangerous tool without confirm (or with a wrong one) makes no HTTP call", async () => {
     for (const t of TOOL_DEFS.filter((x) => x.dangerous)) {
-      await t.run(client, { orderId: OFFER, templateId: OFFER, method: "file" });
-      await t.run(client, { orderId: OFFER, templateId: OFFER, method: "file", confirm: "yes" });
+      await t.run(client, { orderId: OFFER, templateId: OFFER, letterId: OFFER, action: "skip", method: "file" });
+      await t.run(client, { orderId: OFFER, templateId: OFFER, letterId: OFFER, action: "skip", method: "file", confirm: "yes" });
     }
     expect(calls).toHaveLength(0);
   });
@@ -115,6 +115,10 @@ describe("mcp tools", () => {
       ["supplier_orders", { orderId: OFFER }, `/supplier-orders/${OFFER}`],
       ["supplier_balances", {}, "/supplier-balances"],
       ["mail_log", {}, "/mail/updates"],
+      ["price_updates", {}, "/mail/updates"],
+      ["supplier_letters", { supplierId: OFFER }, `/mail/letters?supplierId=${OFFER}`],
+      ["letter_preview", { letterId: OFFER }, `/mail/letters/${OFFER}/preview`],
+      ["mail_job", {}, "/mail/job"],
       ["review_queue", {}, "/ai/review?status=open"],
     ];
     for (const [name, args, path] of cases) {
@@ -122,6 +126,33 @@ describe("mcp tools", () => {
       expect(calls.at(-1), name).toMatchObject({ method: "GET", url: `${B}${path}` });
     }
     for (const t of TOOL_DEFS.filter((x) => x.method === "GET" && !x.local)) expect(cases.some(([n]) => n === t.name), t.name).toBe(true);
+  });
+  it("price update tools: read ones call the right routes; the decision needs «да»", async () => {
+    const L = "11111111-1111-4111-8111-111111111111", S = "22222222-2222-4222-8222-222222222222";
+    await tool("supplier_letters").run(client, { supplierId: S, since: "2026-11-21" });
+    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${B}/mail/letters?supplierId=${S}&since=2026-11-21` });
+    await tool("letter_preview").run(client, { letterId: L });
+    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${B}/mail/letters/${L}/preview` });
+    // real letter ids are numeric, and the file part rides along
+    await tool("letter_preview").run(client, { letterId: "4821", part: "2" });
+    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${B}/mail/letters/4821/preview?part=2` });
+    await tool("price_updates").run(client, { since: "2026-11-21" });
+    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${B}/mail/updates?since=2026-11-21` });
+    await tool("mail_job").run(client, {});
+    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${B}/mail/job` });
+    const n = calls.length;
+    expect(await tool("decide_held_letter").run(client, { letterId: L, action: "accept" })).toBe(CONFIRM_TEXT);
+    expect(calls).toHaveLength(n);
+    await tool("decide_held_letter").run(client, { letterId: "4821", action: "skip", confirm: "да" });
+    expect(calls.at(-1)).toMatchObject({ method: "POST", url: `${B}/mail/updates/held/4821/skip`, body: {} });
+    await expect(tool("letter_preview").run(client, { letterId: "../x" })).rejects.toThrow();
+    await expect(tool("decide_held_letter").run(client, { letterId: "../x", action: "skip", confirm: "да" })).rejects.toThrow();
+    await expect(tool("decide_held_letter").run(client, { letterId: L, action: "delete", confirm: "да" })).rejects.toThrow();
+    expect(tool("decide_held_letter").dangerous).toBe(true);
+    expect(tool("price_update_checklist").local).toBe(true);
+    expect(JSON.stringify(await tool("price_update_checklist").run(client, {}))).toContain("usedSheets");
+    // final review I-5: the preview now carries the order verdict; the checklist tells Claude to read it
+    expect(JSON.stringify(await tool("price_update_checklist").run(client, {}))).toContain("orderFile");
   });
   it("set_matching_rules and ask_operator", async () => {
     await tool("set_matching_rules").run(client, { rules: "тестер ≠ флакон" });
@@ -146,6 +177,7 @@ describe("over MCP", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(TOOL_DEFS.map((t) => t.name).sort());
     const { prompts } = await c.listPrompts();
     expect(prompts.map((p) => p.name)).toContain("match_prices");
+    expect(prompts.map((p) => p.name)).toContain("price-updates");
   });
   it("a server 403 becomes isError with the server's text", async () => {
     const c = await connect();

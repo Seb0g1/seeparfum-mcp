@@ -33,13 +33,13 @@ Windows PowerShell теряет голый `--` по дороге к `claude`, �
 Командная строка (cmd), а также macOS и Linux:
 
 ```
-claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> -- npx -y github:Seb0g1/seeparfum-mcp#v1.1.2
+claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> -- npx -y github:Seb0g1/seeparfum-mcp#v1.2.0
 ```
 
 PowerShell:
 
 ```
-claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> '--' npx -y github:Seb0g1/seeparfum-mcp#v1.1.2
+claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env SEEPARFUM_TOKEN=<токен> --env SEEPARFUM_WORKSPACE=<id кабинета> '--' npx -y github:Seb0g1/seeparfum-mcp#v1.2.0
 ```
 
 - `SEEPARFUM_URL` — адрес вашего SeeParfum, только `https://` (http допустим лишь для localhost).
@@ -47,7 +47,7 @@ claude mcp add seeparfum --env SEEPARFUM_URL=https://<ваш адрес> --env S
 - `SEEPARFUM_WORKSPACE` — id кабинета вида `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
 
 `npx` сам скачает коннектор с GitHub при первом запуске (нужен Git; это может занять до 30 секунд); собирать ничего не нужно.
-`#v1.1.2` — закреплённая версия: запускается именно она, а не то, что сейчас в ветке main. Обновление — та же команда
+`#v1.2.0` — закреплённая версия: запускается именно она, а не то, что сейчас в ветке main. Обновление — та же команда
 с новой версией после `claude mcp remove seeparfum`.
 
 ## Шаг 2 (вариант). Claude Desktop
@@ -61,7 +61,7 @@ Windows (npx запускается через cmd):
   "mcpServers": {
     "seeparfum": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "github:Seb0g1/seeparfum-mcp#v1.1.2"],
+      "args": ["/c", "npx", "-y", "github:Seb0g1/seeparfum-mcp#v1.2.0"],
       "env": {
         "SEEPARFUM_URL": "https://<ваш адрес>",
         "SEEPARFUM_TOKEN": "<токен>",
@@ -79,7 +79,7 @@ macOS:
   "mcpServers": {
     "seeparfum": {
       "command": "npx",
-      "args": ["-y", "github:Seb0g1/seeparfum-mcp#v1.1.2"],
+      "args": ["-y", "github:Seb0g1/seeparfum-mcp#v1.2.0"],
       "env": {
         "SEEPARFUM_URL": "https://<ваш адрес>",
         "SEEPARFUM_TOKEN": "<токен>",
@@ -116,7 +116,11 @@ macOS:
 | `autocart_draft` | поиск товара для автокорзины и альтернативы строки черновика |
 | `supplier_orders` | заказы поставщикам, один заказ со строками |
 | `supplier_balances` | взаиморасчёты с поставщиками |
-| `mail_log` | письма с прайсами от поставщиков |
+| `mail_log`, `price_updates` | обновление прайсов по почте: по каждому поставщику последний прайс, письма, что ждёт решения (два имени одного инструмента) |
+| `supplier_letters` | письма одного поставщика с вложениями и статусом |
+| `letter_preview` | что в файле письма: колонки, листы, строк с ценой, сравнение с текущим прайсом |
+| `mail_job` | идёт ли сейчас проверка почты или загрузка прайсов |
+| `price_update_checklist` | порядок действий по обновлению прайсов (без запроса к серверу) |
 | `review_queue` | вопросы, отданные оператору |
 
 Изменения (токен с «Изменения»):
@@ -127,6 +131,7 @@ macOS:
 | `apply_match_plan` | применяет план после «да» оператора: ok — всегда, warn — только одобренные, block — никогда |
 | `ask_operator` | отдаёт непонятную строку человеку с причиной и вариантами |
 | `set_matching_rules` | записывает правила кабинета (только по просьбе оператора) |
+| `decide_held_letter` | письмо «ждёт решения»: accept — загрузить как прайс, skip — пропустить; только с ответом оператора «да» (`confirm: "да"`) |
 
 Опасные (токен с «Отправка и деньги» и ответ оператора «да»):
 
@@ -134,6 +139,10 @@ macOS:
 |---|---|
 | `send_supplier_order` | отправляет заказ поставщику письмом |
 | `send_price_list` | обновляет прайс для клиентов и рассылает его по списку |
+
+## Обновление прайсов
+
+В Claude Code запустите подсказку `price-updates` (или попросите «проверь обновление прайсов»). Claude читает `price_update_checklist`, смотрит `price_updates`, по каждому письму «ждёт решения» открывает `supplier_letters` и `letter_preview` (колонки, листы, `usedSheets`/`primary` для файлов с несколькими листами, число строк с ценой против текущего прайса) и рекомендует принять или пропустить. `decide_held_letter` вызывается только после вашего «да»; файл письма токену не отдаётся — только предпросмотр. «Это заказ, а не прайс» не принимается.
 
 ## Как коннектор не даёт Claude ошибиться
 
@@ -173,7 +182,7 @@ macOS:
 | `Токен только для чтения` / `…только с разрешением «send»…` | у токена нет «Изменения» или «Отправка и деньги» — создайте токен с нужными правами |
 | `Токен выдан для другого кабинета` | `SEEPARFUM_WORKSPACE` не тот — скопируйте команду заново |
 | `/mcp` показывает «failed» при первом запуске | подождите до 30 секунд (npx скачивает коннектор) и откройте `/mcp` снова |
-| `/mcp` показывает «failed» и дальше | проверьте `node -v` (18+) и `git --version`. В Windows, если `npx` не запускается, замените конец команды на `-- cmd /c npx -y github:Seb0g1/seeparfum-mcp#v1.1.2` (в PowerShell — `'--' cmd /c npx -y …`) |
+| `/mcp` показывает «failed» и дальше | проверьте `node -v` (18+) и `git --version`. В Windows, если `npx` не запускается, замените конец команды на `-- cmd /c npx -y github:Seb0g1/seeparfum-mcp#v1.2.0` (в PowerShell — `'--' cmd /c npx -y …`) |
 | в PowerShell команда не сработала или сервер добавился без `npx` | вставлен вариант для cmd: `claude mcp remove seeparfum` и вариант «PowerShell» с `'--'` |
 | после `/mcp` или перезапуска Claude отказывает в `check_matches` / `apply_match_plan` | так и задумано: строки нужно снова открыть через `offer_context`, а планы, проверенные до переподключения, не применяются — нужна новая проверка |
 | Claude «не видит» инструменты | перезапустите Claude Code / Claude Desktop после добавления |
