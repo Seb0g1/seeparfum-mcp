@@ -3,7 +3,8 @@ export type Query = Record<string, string | number | boolean | undefined>;
 
 export const NOT_JSON = "Сервер SeeParfum ответил не JSON — проверьте SEEPARFUM_URL (нужен адрес программы, а не сайта) или защиту от ботов перед сервером";
 
-export function createClient(o: { url: string; token: string; workspace: string; fetch?: typeof fetch }) {
+/** session: this connector's session id (X-AI-Session) — the server keeps what Claude looked at and its plans per session (03.12). */
+export function createClient(o: { url: string; token: string; workspace: string; fetch?: typeof fetch; session?: string }) {
   const f = o.fetch ?? fetch;
   const base = `${new URL(o.url).origin}/w/${encodeURIComponent(o.workspace)}`;
   const call = async (method: string, path: string, body?: unknown, query?: Query) => {
@@ -12,7 +13,7 @@ export function createClient(o: { url: string; token: string; workspace: string;
     try {
       r = await f(`${base}${path}${params ? `?${params}` : ""}`, {
         method,
-        headers: { authorization: `Bearer ${o.token}`, accept: "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        headers: { authorization: `Bearer ${o.token}`, accept: "application/json", ...(o.session ? { "x-ai-session": o.session } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
@@ -37,4 +38,4 @@ export function createClient(o: { url: string; token: string; workspace: string;
     put: (p: string, b: unknown) => call("PUT", p, b),
   };
 }
-export type Client = ReturnType<typeof createClient>;
+export type Client = { get(p: string, q?: Query): Promise<unknown>; post(p: string, b?: unknown): Promise<unknown>; put(p: string, b: unknown): Promise<unknown> };

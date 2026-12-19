@@ -4,7 +4,7 @@ import type { Client } from "./client.js";
 import { CHECKLIST, MATCH_PROMPT, PRICE_UPDATES_PROMPT, PRICE_UPDATE_CHECKLIST } from "./checklist.js";
 import { UUID_RE } from "./url.js";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.4.0";
 
 type Args = Record<string, unknown>;
 
@@ -251,6 +251,163 @@ const DEFS: Def[] = [
     description: "Порядок действий по обновлению прайсов. Прочитай перед decide_held_letter. Только чтение, без запроса к серверу.",
     run: async () => ({ checklist: PRICE_UPDATE_CHECKLIST }),
   },
+  // ---------- чтение всего остального (владелец 18.12: «доступ ко всему остальному на просмотр») ----------
+  read({
+    name: "purchase_history", path: "/stock-docs",
+    description: "История закупок: приходные накладные за период (дата, номер, поставщик, сумма, валюта, проведена ли). Строки накладной — stock_doc.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД"), contragentId: z.string().optional().describe("id поставщика-контрагента (uuid)"), limit: z.number().int().min(1).max(2000).optional() },
+    run: (c, a) => c.get("/stock-docs", { kind: "purchase", from: str(a.from), to: str(a.to), contragentId: optUid(a.contragentId, "contragentId"), limit: num(a.limit) }),
+  }),
+  read({
+    name: "stock_docs", path: "/stock-docs",
+    description: "Документы склада за период: kind — purchase (приход), sale (расход/продажа), return, writeoff и т.п.",
+    shape: { kind: z.string().optional().describe("Вид документа"), from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД"), contragentId: z.string().optional().describe("uuid контрагента"), limit: z.number().int().min(1).max(2000).optional() },
+    run: (c, a) => c.get("/stock-docs", { kind: str(a.kind), from: str(a.from), to: str(a.to), contragentId: optUid(a.contragentId, "contragentId"), limit: num(a.limit) }),
+  }),
+  read({
+    name: "stock_doc", path: "/stock-docs/:id",
+    description: "Одна накладная со строками: товар, количество, цена, сумма.",
+    shape: { docId: id("id документа") },
+    run: (c, a) => c.get(`/stock-docs/${uid(a.docId, "docId")}`),
+  }),
+  read({
+    name: "mp_items", path: "/mp/items",
+    description: "Товары маркетплейсов одного кабинета (Ozon / Маркет / WB): артикул, привязка к номенклатуре, цена, остаток, статус. Постранично: offset — с какой строки.",
+    shape: { accountId: z.string().describe("id кабинета (uuid, из mp_accounts)"), offset: z.number().int().min(0).optional(), q: z.string().optional().describe("Поиск"), filter: z.string().optional().describe("Фильтр, как на странице «Товары маркетплейсов»") },
+    run: (c, a) => c.get("/mp/items", { accountId: uid(a.accountId, "accountId"), offset: num(a.offset), q: str(a.q), filter: str(a.filter) }),
+  }),
+  read({
+    name: "mp_accounts", path: "/mp/accounts",
+    description: "Кабинеты маркетплейсов: какие подключены, их id для mp_items.",
+    shape: {},
+    run: (c) => c.get("/mp/accounts"),
+  }),
+  read({
+    name: "mp_overview", path: "/mp/overview",
+    description: "Сводка по маркетплейсам: сколько товаров, ошибки, что ждёт отправки.",
+    shape: {},
+    run: (c) => c.get("/mp/overview"),
+  }),
+  read({
+    name: "products", path: "/products",
+    description: "Номенклатура: поиск товаров (q — слова или код), цена продажи, остаток, автоцена. testerOver: true — тестеры дороже флакона. offset — постранично.",
+    shape: { q: z.string().optional(), offset: z.number().int().min(0).optional(), inStock: z.boolean().optional(), noPrice: z.boolean().optional(), testerOver: z.boolean().optional() },
+    run: (c, a) => c.get("/products", { q: str(a.q), offset: num(a.offset), inStock: a.inStock === true ? "1" : undefined, noPrice: a.noPrice === true ? "1" : undefined, testerOver: a.testerOver === true ? "1" : undefined }),
+  }),
+  read({
+    name: "product_auto_price", path: "/products/:id/auto-price",
+    description: "Автоцена товара: рынок, порог, последняя закупка, потолок тестера по флакону и почему цена такая.",
+    shape: { productId: id("id товара") },
+    run: (c, a) => c.get(`/products/${uid(a.productId, "productId")}/auto-price`),
+  }),
+  read({
+    name: "product_moves", path: "/products/:id/moves",
+    description: "Движения товара: приходы, продажи, возвраты — с датами и ценами.",
+    shape: { productId: id("id товара") },
+    run: (c, a) => c.get(`/products/${uid(a.productId, "productId")}/moves`),
+  }),
+  read({
+    name: "stock", path: "/stock",
+    description: "Остатки склада (q — поиск, brand, pack — фильтры).",
+    shape: { q: z.string().optional(), brand: z.string().optional(), pack: z.string().optional() },
+    run: (c, a) => c.get("/stock", { q: str(a.q), brand: str(a.brand), pack: str(a.pack) }),
+  }),
+  read({
+    name: "sales_report", path: "/reports/product-sales",
+    description: "Продажи по товарам за период: количество, выручка, прибыль.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: (c, a) => c.get("/reports/product-sales", { from: str(a.from), to: str(a.to) }),
+  }),
+  read({
+    name: "wholesale_report", path: "/reports/wholesale",
+    description: "Оптовые продажи за период (по покупателям; contragentId — один покупатель).",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД"), contragentId: z.string().optional().describe("uuid") },
+    run: (c, a) => c.get("/reports/wholesale", { from: str(a.from), to: str(a.to), contragentId: optUid(a.contragentId, "contragentId") }),
+  }),
+  read({
+    name: "turnover_report", path: "/reports/turnover",
+    description: "Оборотная ведомость за период: начальный остаток, приход, расход, конечный остаток.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: (c, a) => c.get("/reports/turnover", { from: str(a.from), to: str(a.to) }),
+  }),
+  read({
+    name: "finance", path: "/finance",
+    description: "Финансы за период: выручка, себестоимость, прибыль, расходы.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: (c, a) => c.get("/finance", { from: str(a.from), to: str(a.to) }),
+  }),
+  read({
+    name: "payments", path: "/payments",
+    description: "Платежи за период (role: buyer — покупатели, supplier — поставщики).",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД"), contragentId: z.string().optional().describe("uuid"), role: z.string().optional() },
+    run: (c, a) => c.get("/payments", { from: str(a.from), to: str(a.to), contragentId: optUid(a.contragentId, "contragentId"), role: str(a.role) }),
+  }),
+  read({
+    name: "expenses", path: "/expenses",
+    description: "Расходы за период.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: (c, a) => c.get("/expenses", { from: str(a.from), to: str(a.to) }),
+  }),
+  read({
+    name: "contragents", path: "/contragents",
+    description: "Контрагенты (покупатели и поставщики) с балансами; q — поиск.",
+    shape: { q: z.string().optional(), all: z.boolean().optional() },
+    run: (c, a) => c.get("/contragents", { q: str(a.q), all: a.all === true ? "1" : undefined }),
+  }),
+  read({
+    name: "contragent_ledger", path: "/contragents/:id/ledger",
+    description: "Взаиморасчёты одного контрагента: документы, оплаты, баланс.",
+    shape: { contragentId: id("id контрагента") },
+    run: (c, a) => c.get(`/contragents/${uid(a.contragentId, "contragentId")}/ledger`),
+  }),
+  read({
+    name: "clients", path: "/clients",
+    description: "Клиенты рассылок и заказов: почта, список рассылки, контрагент.",
+    shape: {},
+    run: (c) => c.get("/clients"),
+  }),
+  read({
+    name: "client_orders", path: "/client-orders",
+    description: "Заказы клиентов (по ссылке, почте, маркетплейсам) за период.",
+    shape: { tab: z.string().optional(), source: z.string().optional(), client: z.string().optional(), q: z.string().optional(), from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД") },
+    run: (c, a) => c.get("/client-orders", { tab: str(a.tab), source: str(a.source), client: str(a.client), q: str(a.q), from: str(a.from), to: str(a.to) }),
+  }),
+  read({
+    name: "wholesale_orders", path: "/wholesale-orders",
+    description: "Оптовые заказы из почты (status — фильтр).",
+    shape: { status: z.string().optional() },
+    run: (c, a) => c.get("/wholesale-orders", { status: str(a.status) }),
+  }),
+  read({
+    name: "order_history", path: "/order-history",
+    description: "История заказов поставщикам за период.",
+    shape: { from: z.string().optional().describe("ГГГГ-ММ-ДД"), to: z.string().optional().describe("ГГГГ-ММ-ДД"), supplierId: z.string().optional().describe("uuid"), q: z.string().optional(), limit: z.number().int().min(1).max(2000).optional() },
+    run: (c, a) => c.get("/order-history", { from: str(a.from), to: str(a.to), supplierId: optUid(a.supplierId, "supplierId"), q: str(a.q), limit: num(a.limit) }),
+  }),
+  read({
+    name: "market_signals", path: "/market-signals",
+    description: "Сигналы рынка: закончился у всех, заканчивается, не продаётся давно.",
+    shape: {},
+    run: (c) => c.get("/market-signals"),
+  }),
+  read({
+    name: "tester_over", path: "/products/tester-over",
+    description: "Тестеры дороже флакона: цена тестера, флакон, потолок и что сделала автоцена.",
+    shape: {},
+    run: (c) => c.get("/products/tester-over"),
+  }),
+  read({
+    name: "price_templates", path: "/price-templates",
+    description: "Свои прайсы для клиентов: настройки, рассылка, автоотправка, последняя отправка.",
+    shape: {},
+    run: (c) => c.get("/price-templates"),
+  }),
+  read({
+    name: "returns", path: "/returns",
+    description: "Возвраты.",
+    shape: {},
+    run: (c) => c.get("/returns"),
+  }),
   read({
     name: "review_queue", path: "/ai/review",
     description: "Строки, по которым ты спросил оператора (ask_operator): причина, твои варианты с проверкой сервера, статус. status: open — ждут, resolved — решены.",
@@ -379,17 +536,22 @@ export const TOOL_DEFS: ToolDef[] = DEFS.map((t) => ({
 }));
 
 /** Регистрирует все инструменты и подсказку match_prices; ошибки (сервера и проверок коннектора) уходят как isError с русским текстом. */
-export function registerTools(server: McpServer, client: Client, session: Session = newSession()) {
+/** onCall: the remote connector writes every call to its journal (tool, result, time) — never the arguments' secrets. */
+export type ToolHooks = { onCall?(tool: string, ok: boolean, ms: number, error?: string): void };
+export function registerTools(server: McpServer, client: Client, session: Session = newSession(), hooks: ToolHooks = {}) {
   for (const t of TOOL_DEFS) {
     server.registerTool(t.name, {
       description: t.description,
       inputSchema: t.shape,
       annotations: { readOnlyHint: t.method === "GET", destructiveHint: !!t.dangerous, openWorldHint: !!t.dangerous },
     }, async (args: Args) => {
+      const started = Date.now();
       try {
         const out = await t.run(client, args ?? {}, session);
+        hooks.onCall?.(t.name, true, Date.now() - started);
         return { content: [{ type: "text" as const, text: typeof out === "string" ? out : JSON.stringify(out, null, 1) }] };
       } catch (e) {
+        hooks.onCall?.(t.name, false, Date.now() - started, (e as Error).message);
         return { content: [{ type: "text" as const, text: (e as Error).message }], isError: true };
       }
     });
